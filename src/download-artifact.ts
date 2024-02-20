@@ -31,7 +31,8 @@ export async function run(): Promise<void> {
       required: false
     }),
     digestMismatch: (core.getInput(Inputs.DigestMismatch, {required: false}) ||
-      DigestMismatchBehavior.Error) as DigestMismatchBehavior
+      DigestMismatchBehavior.Error) as DigestMismatchBehavior,
+    allowNotFound: core.getBooleanInput(Inputs.AllowNotFound, {required: false})
   }
 
   // Validate digest-mismatch input
@@ -59,7 +60,7 @@ export async function run(): Promise<void> {
 
   const isSingleArtifactDownload = !!inputs.name
   const isDownloadByIds = !!inputs.artifactIds
-  const resolvedPath = path.resolve(inputs.path)
+  let resolvedPath = path.resolve(inputs.path)
   core.debug(`Resolved path is ${resolvedPath}`)
 
   const options: FindOptions = {}
@@ -85,20 +86,25 @@ export async function run(): Promise<void> {
   if (isSingleArtifactDownload) {
     core.info(`Downloading single artifact`)
 
-    const {artifact: targetArtifact} = await artifactClient.getArtifact(
-      inputs.name,
-      options
-    )
+    const targetArtifact = await artifactClient
+      .getArtifact(inputs.name, options)
+      .catch(() => null)
 
     if (!targetArtifact) {
-      throw new Error(`Artifact '${inputs.name}' not found`)
+      const message = `Artifact '${inputs.name}' not found`
+      if (!inputs.allowNotFound) {
+        throw new Error(message)
+      } else {
+        core.warning(message)
+        resolvedPath = ''
+      }
+    } else {
+      core.debug(
+        `Found named artifact '${inputs.name}' (ID: ${targetArtifact.artifact.id}, Size: ${targetArtifact.artifact.size})`
+      )
+
+      artifacts = [targetArtifact.artifact]
     }
-
-    core.debug(
-      `Found named artifact '${inputs.name}' (ID: ${targetArtifact.id}, Size: ${targetArtifact.size})`
-    )
-
-    artifacts = [targetArtifact]
   } else if (isDownloadByIds) {
     core.info(`Downloading artifacts by ID`)
 
