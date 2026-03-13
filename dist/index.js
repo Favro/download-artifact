@@ -129276,6 +129276,7 @@ var Inputs;
     Inputs["ArtifactIds"] = "artifact-ids";
     Inputs["SkipDecompress"] = "skip-decompress";
     Inputs["DigestMismatch"] = "digest-mismatch";
+    Inputs["AllowNotFound"] = "allow-not-found";
 })(Inputs || (Inputs = {}));
 var DigestMismatchBehavior;
 (function (DigestMismatchBehavior) {
@@ -129318,7 +129319,8 @@ async function run() {
             required: false
         }),
         digestMismatch: (getInput(Inputs.DigestMismatch, { required: false }) ||
-            DigestMismatchBehavior.Error)
+            DigestMismatchBehavior.Error),
+        allowNotFound: getBooleanInput(Inputs.AllowNotFound, { required: false })
     };
     // Validate digest-mismatch input
     const validBehaviors = Object.values(DigestMismatchBehavior);
@@ -129337,7 +129339,7 @@ async function run() {
     }
     const isSingleArtifactDownload = !!inputs.name;
     const isDownloadByIds = !!inputs.artifactIds;
-    const resolvedPath = external_path_.resolve(inputs.path);
+    let resolvedPath = external_path_.resolve(inputs.path);
     core_debug(`Resolved path is ${resolvedPath}`);
     const options = {};
     if (inputs.token) {
@@ -129356,12 +129358,23 @@ async function run() {
     let artifactIds = [];
     if (isSingleArtifactDownload) {
         info(`Downloading single artifact`);
-        const { artifact: targetArtifact } = await lib_artifact.getArtifact(inputs.name, options);
+        const targetArtifact = await lib_artifact
+            .getArtifact(inputs.name, options)
+            .catch(() => null);
         if (!targetArtifact) {
-            throw new Error(`Artifact '${inputs.name}' not found`);
+            const message = `Artifact '${inputs.name}' not found`;
+            if (!inputs.allowNotFound) {
+                throw new Error(message);
+            }
+            else {
+                warning(message);
+                resolvedPath = '';
+            }
         }
-        core_debug(`Found named artifact '${inputs.name}' (ID: ${targetArtifact.id}, Size: ${targetArtifact.size})`);
-        artifacts = [targetArtifact];
+        else {
+            core_debug(`Found named artifact '${inputs.name}' (ID: ${targetArtifact.artifact.id}, Size: ${targetArtifact.artifact.size})`);
+            artifacts = [targetArtifact.artifact];
+        }
     }
     else if (isDownloadByIds) {
         info(`Downloading artifacts by ID`);
